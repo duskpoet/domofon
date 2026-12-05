@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>domofon</title>
+  <style>
+    body { font: 16px/1.4 system-ui, sans-serif; max-width: 420px; margin: 2rem auto; padding: 0 1rem; text-align: center; }
+    video { width: 100%; aspect-ratio: 4 / 3; background: #111; border-radius: 12px; object-fit: cover; }
+    input, button { font: inherit; padding: .6rem 1rem; border-radius: 8px; border: 1px solid #ccc; }
+    input { width: 100%; box-sizing: border-box; margin: .75rem 0; }
+    button { cursor: pointer; background: #222; color: #fff; border: 0; min-width: 8rem; }
+    button:disabled { opacity: .4; cursor: default; }
+    #status { min-height: 1.5em; margin-top: 1rem; font-weight: 600; }
+    .approved { color: #128a3a; } .declined, .error { color: #b3261e; } .expired { color: #8a6d12; }
+  </style>
+</head>
+<body>
+  <h1>🔔 Ring the door</h1>
+  <video id="preview" autoplay muted playsinline></video>
+  <input id="name" placeholder="Your name (optional)" maxlength="100">
+  <div>
+    <button id="ring">Ring</button>
+    <button id="cancel" hidden>Cancel</button>
+  </div>
+  <p id="status"></p>
+
+<script type="module">
+const CLIP_SECONDS = 5;
+const $ = (id) => document.getElementById(id);
+const preview = $("preview"), ring = $("ring"), cancel = $("cancel"), status = $("status");
+
+let stream, recorder, knock;
+
+function say(text, cls = "") { status.textContent = text; status.className = cls; }
+
+function pickMime() {
+  // mp4 plays inline in Telegram; webm may show up as a file.
+  for (const t of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"]) {
+    if (MediaRecorder.isTypeSupported(t)) return t;
+  }
+  return "";
+}
+
+async function ensureCamera() {
+  stream ??= await navigator.mediaDevices.getUserMedia({
+    video: { width: 640, height: 480, facingMode: "user" },
+    audio: true,
+  });
+  preview.srcObject = stream;
+}
+
+function record() {
+  return new Promise((resolve, reject) => {
+    const mimeType = pickMime();
+    recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_000_000 });
+    const chunks = [];
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.onerror = (e) => reject(e.error ?? new Error("recording failed"));
+    recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || mimeType }));
+    recorder.start();
+    let left = CLIP_SECONDS;
+    say(`Recording… ${left}s`);
+    const tick = setInterval(() => {
+      left--;
+      if (left > 0 && recorder.state === "recording") say(`Recording… ${left}s`);
+    }, 1000);
+    const done = setTimeout(() => recorder.state === "recording" && recorder.stop(), CLIP_SECONDS * 1000);
+    recorder.addEventListener("stop", () => { clearInterval(tick); clearTimeout(done); });
+  });
+}
+
+ring.onclick = async () => {
+  ring.disabled = true;
+  try {
+    await ensureCamera();
+  } catch (e) {
+    say(`Camera unavailable: ${e.message}`, "error");
+    ring.disabled = false;
+    return;
+  }
+  // Records a fixed-length clip and sends it as soon as it's done.
+  const clip = await record().catch((e) => (say(e.message, "error"), null));
+  if (!clip) {
+    ring.disabled = false;
+    return;
+  }
+
+  const form = new FormData();
+  const ext = clip.type.includes("mp4") ? "mp4" : "webm";
+  form.set("video", clip, `knock.${ext}`);
+  form.set("name", $("name").value.trim());
+
+  knock = new AbortController();
+  cancel.hidden = false;
+  say(`Sent ${(clip.size / 1024 / 1024).toFixed(1)} MB. Waiting for the owner…`);
+  try {
+    const res = await fetch("/knock", { method: "POST", body: form, signal: knock.signal });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+    const text = {
+      approved: `✅ Come in${body.by ? ` (approved by @${body.by})` : ""}`,
+      declined: "❌ Declined",
+      expired: "⌛ Nobody answered",
+    }[body.status] ?? body.status;
+    say(text, body.status);
+  } catch (e) {
+    say(e.name === "AbortError" ? "Cancelled" : `Error: ${e.message}`, "error");
+  } finally {
+    ring.disabled = false;
+    cancel.hidden = true;
+  }
+};
+
+cancel.onclick = () => knock?.abort();
+</script>
+</body>
+</html>
