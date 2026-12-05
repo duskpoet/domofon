@@ -98,7 +98,7 @@ type Decision = {
 - Published to npm as ESM with `.d.ts`, built with `tsc` or `bun build` plus `tsc --emitDeclarationOnly`.
 - Runs on Bun and on Node ≥ 18. Only web standards are used (`fetch`, `FormData`, `Blob`, `AbortController`), with no runtime dependencies.
 - Developed with Bun: `bun test`, plus a mock Bot API built on `Bun.serve`. A hidden config option `apiBase` points the library at the mock.
-- Check that the npm name `domofon` is free, or use a scope.
+- The npm name `domofon` was free (checked 2026-12-05). `prepublishOnly` runs typecheck, tests and build.
 
 ## Security notes
 
