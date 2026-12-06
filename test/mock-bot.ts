@@ -20,13 +20,22 @@ export interface MockBot {
   messages: Map<number, MockMessage>;
   answers: { callback_query_id: string; text?: string }[];
   calls: string[];
+  /** The last setWebhook parameters, or undefined. */
+  webhook: Record<string, unknown> | undefined;
   /** Queue errors for the next calls of a method. */
   fail(method: string, ...errors: MockError[]): void;
   /** Simulate a button press; returns the callback query id. */
-  press(messageId: number, data: string, opts?: { chatId?: number; from?: { id: number; username?: string } }): string;
+  press(messageId: number, data: string, opts?: PressOptions): string;
+  /** Build the update a press would produce, without queueing it (for webhook tests). */
+  pressUpdate(messageId: number, data: string, opts?: PressOptions): { update_id: number } & Record<string, unknown>;
   /** Simulate a user writing to the bot. */
   sendMessage(chat: { id: number; type: string; username?: string; title?: string }, text: string): void;
   stop(): Promise<void>;
+}
+
+export interface PressOptions {
+  chatId?: number;
+  from?: { id: number; username?: string };
 }
 
 export function startMockBot({ token = "123:TEST", chatId = 42 } = {}): MockBot {
@@ -39,6 +48,7 @@ export function startMockBot({ token = "123:TEST", chatId = 42 } = {}): MockBot 
   let nextMessageId = 1;
   let nextQueryId = 1;
   let wake: (() => void)[] = [];
+  let webhook: Record<string, unknown> | undefined;
 
   const wakeAll = () => {
     const w = wake;
@@ -84,7 +94,15 @@ export function startMockBot({ token = "123:TEST", chatId = 42 } = {}): MockBot 
         case "deleteWebhook":
           return ok(true);
         case "getWebhookInfo":
-          return ok({ url: "", pending_update_count: updates.length });
+          return ok({ url: webhook?.url ?? "", pending_update_count: updates.length });
+        case "setWebhook":
+          webhook = body;
+          return ok(true);
+        case "deleteMessage":
+          if (!messages.delete(Number(body.message_id))) {
+            return err({ status: 400, description: "Bad Request: message to delete not found" });
+          }
+          return ok(true);
         case "sendVideo": {
           const video = body.video as File;
           const msg: MockMessage = {
@@ -125,29 +143,37 @@ export function startMockBot({ token = "123:TEST", chatId = 42 } = {}): MockBot 
     },
   });
 
+  const pressUpdate = (messageId: number, data: string, opts: PressOptions = {}) => {
+    const msg = messages.get(messageId);
+    return {
+      update_id: nextUpdateId++,
+      callback_query: {
+        id: String(nextQueryId++),
+        from: { id: 7, first_name: "Owner", ...opts.from },
+        message: { message_id: messageId, chat: { id: opts.chatId ?? chatId }, caption: msg?.caption },
+        data,
+      },
+    };
+  };
+
   return {
     url: `http://localhost:${server.port}`,
     token,
     messages,
     answers,
     calls,
+    get webhook() {
+      return webhook;
+    },
     fail(method, ...errors) {
       failures.set(method, [...(failures.get(method) ?? []), ...errors]);
     },
+    pressUpdate,
     press(messageId, data, opts = {}) {
-      const id = String(nextQueryId++);
-      const msg = messages.get(messageId);
-      updates.push({
-        update_id: nextUpdateId++,
-        callback_query: {
-          id,
-          from: { id: 7, first_name: "Owner", ...opts.from },
-          message: { message_id: messageId, chat: { id: opts.chatId ?? chatId }, caption: msg?.caption },
-          data,
-        },
-      });
+      const update = pressUpdate(messageId, data, opts);
+      updates.push(update);
       wakeAll();
-      return id;
+      return update.callback_query.id;
     },
     sendMessage(chat, text) {
       updates.push({

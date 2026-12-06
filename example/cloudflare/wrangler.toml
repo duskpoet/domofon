@@ -1,0 +1,24 @@
+name = "domofon-door"
+main = "worker.ts"
+compatibility_date = "2026-11-01"
+# Lets request.signal abort when the visitor closes the tab.
+compatibility_flags = ["enable_request_signal"]
+
+[vars]
+TG_CHAT_ID = "123456789" # yours, from `bun run chat-id`
+# Secrets: `wrangler secret put TG_TOKEN` and `wrangler secret put TG_WEBHOOK_SECRET`
+# (the latter: 1-256 characters from A-Z a-z 0-9 _ -).
+
+[[durable_objects.bindings]]
+name = "DOOR"
+class_name = "Door"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Door"]
+
+# The page is shared with the Bun example and imported as a string.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
