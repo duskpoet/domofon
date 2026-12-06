@@ -1,8 +1,17 @@
 {
   "name": "domofon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Approve access by video clip: the clip goes to a Telegram chat with Approve / Decline buttons",
-  "keywords": ["telegram", "bot", "auth", "approval", "video", "intercom", "door", "access-control"],
+  "keywords": [
+    "telegram",
+    "bot",
+    "auth",
+    "approval",
+    "video",
+    "intercom",
+    "door",
+    "access-control"
+  ],
   "author": "Eduard Dykman",
   "license": "MIT",
   "repository": {
@@ -21,7 +30,9 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=18"
   },
